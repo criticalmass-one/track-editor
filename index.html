@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Track Editor - criticalmass.in</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="toolbar">
+      <div class="toolbar-group">
+        <h1>Track Editor</h1>
+      </div>
+      <div class="toolbar-group">
+        <label class="file-upload-label" for="gpx-file-input">GPX hochladen</label>
+        <input type="file" id="gpx-file-input" accept=".gpx" />
+        <button id="btn-export" disabled>GPX herunterladen</button>
+        <button id="btn-clear">Route leeren</button>
+      </div>
+      <div class="toolbar-group">
+        <button id="btn-undo" disabled>Rückgängig</button>
+      </div>
+      <div class="toolbar-group toolbar-api">
+        <input type="text" id="api-token" placeholder="API-Token" />
+        <input type="text" id="ride-id" placeholder="Ride-ID" />
+        <button id="btn-upload-api" disabled>An API senden</button>
+      </div>
+    </div>
+    <div id="map"></div>
+    <div id="status-bar">Klicke auf die Karte, um Wegpunkte hinzuzufügen. Rechtsklick auf einen Wegpunkt zum Entfernen.</div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
