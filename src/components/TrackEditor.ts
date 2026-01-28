@@ -1,5 +1,6 @@
 import type { GpxPoint } from '../services/gpx';
-import { uploadTrackToApi } from '../services/api';
+import { OAuthClient } from '../services/oauth';
+import { ApiService } from '../services/api';
 import { MapComponent } from './Map';
 import { GpxUploader } from './GpxUploader';
 import { GpxExporter } from './GpxExporter';
@@ -7,6 +8,8 @@ import { GpxExporter } from './GpxExporter';
 export class TrackEditor {
   private map: MapComponent;
   private gpxExporter: GpxExporter;
+  private oauthClient: OAuthClient;
+  private apiService: ApiService;
   private currentRoutePoints: GpxPoint[] = [];
   private loadedGpxPoints: GpxPoint[] = [];
   private loadedFilename: string = 'track.gpx';
@@ -16,7 +19,9 @@ export class TrackEditor {
   private btnClear: HTMLButtonElement;
   private btnUndo: HTMLButtonElement;
   private btnUploadApi: HTMLButtonElement;
-  private apiTokenInput: HTMLInputElement;
+  private btnLogin: HTMLButtonElement;
+  private btnLogout: HTMLButtonElement;
+  private authStatus: HTMLElement;
   private rideIdInput: HTMLInputElement;
   private statusBar: HTMLElement;
 
@@ -26,9 +31,26 @@ export class TrackEditor {
     this.btnClear = document.getElementById('btn-clear') as HTMLButtonElement;
     this.btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
     this.btnUploadApi = document.getElementById('btn-upload-api') as HTMLButtonElement;
-    this.apiTokenInput = document.getElementById('api-token') as HTMLInputElement;
+    this.btnLogin = document.getElementById('btn-login') as HTMLButtonElement;
+    this.btnLogout = document.getElementById('btn-logout') as HTMLButtonElement;
+    this.authStatus = document.getElementById('auth-status') as HTMLElement;
     this.rideIdInput = document.getElementById('ride-id') as HTMLInputElement;
     this.statusBar = document.getElementById('status-bar') as HTMLElement;
+
+    // Resolve API base URL
+    const apiBaseUrl = this.resolveApiBaseUrl();
+
+    // Initialize OAuth client
+    this.oauthClient = new OAuthClient({
+      authorizationUrl: `${apiBaseUrl}/oauth/authorize`,
+      tokenUrl: `${apiBaseUrl}/oauth/token`,
+      clientId: 'track-editor',
+      redirectUri: `${window.location.origin}/callback.html`,
+      scope: 'track:write track:read',
+    });
+
+    // Initialize API service
+    this.apiService = new ApiService(apiBaseUrl, this.oauthClient);
 
     // Initialize map
     this.map = new MapComponent('map', {
@@ -51,21 +73,35 @@ export class TrackEditor {
     this.btnClear.addEventListener('click', () => this.clearRoute());
     this.btnUndo.addEventListener('click', () => this.undo());
     this.btnUploadApi.addEventListener('click', () => this.uploadToApi());
+    this.btnLogin.addEventListener('click', () => this.login());
+    this.btnLogout.addEventListener('click', () => this.logout());
 
-    // Enable API upload button when token and ride are set
-    this.apiTokenInput.addEventListener('input', () => this.updateApiButtonState());
+    // Enable API upload button when ride is set
     this.rideIdInput.addEventListener('input', () => this.updateApiButtonState());
 
-    // Load saved API token if available
-    const savedToken = localStorage.getItem('track-editor-api-token');
-    if (savedToken) {
-      this.apiTokenInput.value = savedToken;
-    }
+    // Update auth UI
+    this.updateAuthUI();
+  }
 
-    // Save token on change
-    this.apiTokenInput.addEventListener('change', () => {
-      localStorage.setItem('track-editor-api-token', this.apiTokenInput.value);
-    });
+  private login(): void {
+    this.oauthClient.startLogin();
+  }
+
+  private logout(): void {
+    this.oauthClient.logout();
+    this.updateAuthUI();
+    this.setStatus('Abgemeldet.');
+  }
+
+  private updateAuthUI(): void {
+    const authenticated = this.oauthClient.isAuthenticated();
+
+    this.btnLogin.style.display = authenticated ? 'none' : '';
+    this.btnLogout.style.display = authenticated ? '' : 'none';
+    this.authStatus.textContent = authenticated ? 'Angemeldet' : '';
+    this.authStatus.className = `auth-status ${authenticated ? 'auth-ok' : ''}`;
+
+    this.updateApiButtonState();
   }
 
   private onGpxLoaded(points: GpxPoint[], filename: string): void {
@@ -118,43 +154,37 @@ export class TrackEditor {
   }
 
   private async uploadToApi(): Promise<void> {
-    const token = this.apiTokenInput.value.trim();
     const rideId = this.rideIdInput.value.trim();
     const points = this.getExportPoints();
 
-    if (!token || !rideId || points.length === 0) return;
+    if (!rideId || points.length === 0 || !this.oauthClient.isAuthenticated()) return;
 
     this.btnUploadApi.disabled = true;
     this.setStatus('Sende Track an API...');
 
     try {
       const gpxContent = this.gpxExporter.getGpxString(points, this.loadedFilename);
-      const apiBaseUrl = this.resolveApiBaseUrl();
-
-      const result = await uploadTrackToApi(
-        { baseUrl: apiBaseUrl, token },
-        rideId,
-        gpxContent
-      );
-
+      const result = await this.apiService.uploadTrack(rideId, gpxContent);
       this.setStatus(`Track erfolgreich hochgeladen: ${result.message || 'OK'}`);
     } catch (err) {
-      this.setStatus(
-        `API-Fehler: ${err instanceof Error ? err.message : 'Unbekannter Fehler'}`
-      );
+      const message = err instanceof Error ? err.message : 'Unbekannter Fehler';
+      this.setStatus(`API-Fehler: ${message}`);
+
+      // If auth error, update UI
+      if (!this.oauthClient.isAuthenticated()) {
+        this.updateAuthUI();
+      }
     } finally {
       this.updateApiButtonState();
     }
   }
 
   private resolveApiBaseUrl(): string {
-    // Default to criticalmass.in, can be overridden via URL param
     const params = new URLSearchParams(window.location.search);
     return params.get('api') || 'https://criticalmass.in';
   }
 
   private getExportPoints(): GpxPoint[] {
-    // Prefer routed points if available, otherwise use loaded GPX points
     if (this.currentRoutePoints.length > 0) {
       return this.currentRoutePoints;
     }
@@ -167,10 +197,10 @@ export class TrackEditor {
   }
 
   private updateApiButtonState(): void {
-    const hasToken = this.apiTokenInput.value.trim().length > 0;
+    const authenticated = this.oauthClient.isAuthenticated();
     const hasRideId = this.rideIdInput.value.trim().length > 0;
     const hasPoints = this.getExportPoints().length > 0;
-    this.btnUploadApi.disabled = !(hasToken && hasRideId && hasPoints);
+    this.btnUploadApi.disabled = !(authenticated && hasRideId && hasPoints);
   }
 
   private setStatus(message: string): void {

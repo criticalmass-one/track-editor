@@ -1,6 +1,7 @@
+import type { OAuthClient } from './oauth';
+
 export interface ApiConfig {
   baseUrl: string;
-  token: string;
 }
 
 export interface ApiResponse {
@@ -9,31 +10,52 @@ export interface ApiResponse {
   data?: unknown;
 }
 
-export async function uploadTrackToApi(
-  config: ApiConfig,
-  rideId: string,
-  gpxContent: string
-): Promise<ApiResponse> {
-  const url = `${config.baseUrl}/api/track`;
+export class ApiService {
+  private baseUrl: string;
+  private oauthClient: OAuthClient;
 
-  const body = JSON.stringify({
-    rideId: parseInt(rideId, 10),
-    gpxContent: gpxContent,
-  });
-
-  const response = await fetch(url, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Api-Token': config.token,
-    },
-    body,
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`API-Fehler (${response.status}): ${errorText}`);
+  constructor(baseUrl: string, oauthClient: OAuthClient) {
+    this.baseUrl = baseUrl;
+    this.oauthClient = oauthClient;
   }
 
-  return await response.json();
+  async uploadTrack(rideId: string, gpxContent: string): Promise<ApiResponse> {
+    const token = await this.oauthClient.getValidAccessToken();
+
+    if (!token) {
+      throw new Error('Nicht authentifiziert. Bitte zuerst anmelden.');
+    }
+
+    const url = `${this.baseUrl}/api/track`;
+
+    const body = JSON.stringify({
+      rideId: parseInt(rideId, 10),
+      gpxContent,
+    });
+
+    const response = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body,
+    });
+
+    if (response.status === 401) {
+      // Token might be expired, try refresh
+      const refreshed = await this.oauthClient.refreshAccessToken();
+      if (refreshed) {
+        return this.uploadTrack(rideId, gpxContent);
+      }
+      throw new Error('Sitzung abgelaufen. Bitte erneut anmelden.');
+    }
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`API-Fehler (${response.status}): ${errorText}`);
+    }
+
+    return await response.json();
+  }
 }

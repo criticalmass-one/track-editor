@@ -135,6 +135,35 @@ input[type="text"]:focus {
   height: 18px;
 }
 
+/* Auth UI */
+.btn-login {
+  background: #27ae60;
+  border-color: #27ae60;
+}
+
+.btn-login:hover:not(:disabled) {
+  background: #2ecc71;
+}
+
+.btn-logout {
+  background: transparent;
+  border-color: #6a6a8a;
+  color: #8a8aaa;
+}
+
+.btn-logout:hover:not(:disabled) {
+  background: #2a2a4e;
+}
+
+.auth-status {
+  font-size: 12px;
+  color: #6a6a8a;
+}
+
+.auth-status.auth-ok {
+  color: #27ae60;
+}
+
 /* Responsive */
 @media (max-width: 768px) {
   #toolbar {
